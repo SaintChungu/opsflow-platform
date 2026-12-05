@@ -245,7 +245,7 @@ api.interceptors.response.use(
   (response) => response,
   async (error) => {
     const status = error.response?.status;
-    if (!error.response || status === 404 || status >= 500) {
+    if (!error.response || status >= 400) {
       const fallback = handleSandboxRequest(error.config || {});
       return {
         ...fallback,
