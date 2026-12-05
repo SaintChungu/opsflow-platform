@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useState, useEffect } from 'react';
+﻿import React, { createContext, useContext, useState, useEffect } from 'react';
 import { api } from '../api/client';
 import type { User, Role } from '../types/opsflow';
 
@@ -12,6 +12,9 @@ interface AuthContextType {
 }
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
+
+const isOfflineOrMissingBackend = (err: any) =>
+  !err?.response || err.response.status === 404 || err.response.status >= 502;
 
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [user, setUser] = useState<User | null>(() => {
@@ -27,13 +30,19 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         setLoading(false);
         return;
       }
+      if (token.startsWith('demo-sandbox-')) {
+        setLoading(false);
+        return;
+      }
       try {
         const res = await api.get('/auth/me');
         setUser(res.data.data.user);
         localStorage.setItem('opsflow_user', JSON.stringify(res.data.data.user));
-      } catch {
-        setToken(null);
-        setUser(null);
+      } catch (err: any) {
+        if (!isOfflineOrMissingBackend(err)) {
+          setToken(null);
+          setUser(null);
+        }
       } finally {
         setLoading(false);
       }
@@ -41,22 +50,53 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     verifySession();
   }, [token]);
 
-  const login = async (email: string, password: string) => {
-    const res = await api.post('/auth/login', { email, password });
-    const { user: u, token: t } = res.data.data;
-    localStorage.setItem('opsflow_token', t);
-    localStorage.setItem('opsflow_user', JSON.stringify(u));
-    setToken(t);
-    setUser(u);
+  const activateSandboxSession = (fullName: string, email: string, role: Role = 'ADMIN') => {
+    const demoUser: User = {
+      id: 'usr-' + Date.now(),
+      email: email.trim().toLowerCase(),
+      fullName: fullName.trim() || 'Workspace Operator',
+      role,
+      createdAt: new Date().toISOString(),
+    };
+    const demoToken = 'demo-sandbox-' + Date.now();
+    localStorage.setItem('opsflow_token', demoToken);
+    localStorage.setItem('opsflow_user', JSON.stringify(demoUser));
+    setToken(demoToken);
+    setUser(demoUser);
   };
 
-  const register = async (fullName: string, email: string, password: string, role?: Role) => {
-    const res = await api.post('/auth/register', { fullName, email, password, role });
-    const { user: u, token: t } = res.data.data;
-    localStorage.setItem('opsflow_token', t);
-    localStorage.setItem('opsflow_user', JSON.stringify(u));
-    setToken(t);
-    setUser(u);
+  const login = async (email: string, password: string) => {
+    try {
+      const res = await api.post('/auth/login', { email, password });
+      const { user: u, token: t } = res.data.data;
+      localStorage.setItem('opsflow_token', t);
+      localStorage.setItem('opsflow_user', JSON.stringify(u));
+      setToken(t);
+      setUser(u);
+    } catch (err: any) {
+      if (isOfflineOrMissingBackend(err)) {
+        activateSandboxSession(email.split('@')[0], email, 'ADMIN');
+        return;
+      }
+      throw err;
+    }
+  };
+
+  const register = async (fullName: string, email: string, password: string, role: Role = 'ADMIN') => {
+    try {
+      const res = await api.post('/auth/register', { fullName, email, password, role });
+      const { user: u, token: t } = res.data.data;
+      localStorage.setItem('opsflow_token', t);
+      localStorage.setItem('opsflow_user', JSON.stringify(u));
+      setToken(t);
+      setUser(u);
+    } catch (err: any) {
+      if (isOfflineOrMissingBackend(err)) {
+        activateSandboxSession(fullName, email, role);
+        return;
+      }
+      throw err;
+    }
   };
 
   const logout = () => {

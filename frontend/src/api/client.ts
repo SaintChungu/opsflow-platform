@@ -7,7 +7,7 @@ const resolvedBaseUrl = rawApiUrl
 
 export const api = axios.create({
   baseURL: resolvedBaseUrl,
-  timeout: 45000,
+  timeout: 15000,
   headers: { 'Content-Type': 'application/json' },
 });
 
